@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package price;
+
+service PriceService {
+  // Server-streaming RPC: client sends a ticker, server streams prices
+  rpc StreamPrice(StreamPriceRequest) returns (stream StreamPriceResponse);
+}
+
+message StreamPriceRequest {
+  string ticker = 1;
+}
+
+message StreamPriceResponse {
+  string ticker = 1;
+  string price = 2;
+}
