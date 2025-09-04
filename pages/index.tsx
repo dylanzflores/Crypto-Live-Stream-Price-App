@@ -1,70 +1,61 @@
 import { useState, useRef } from "react";
+import { createConnectTransport } from "@connectrpc/connect-web";
+import { createClient } from "@connectrpc/connect";
+import { PriceService } from "@/src/gen/price_connect";
 
-type Ticker = {
-  symbol: string;
-  price: string | null;
-};
+type Ticker = { symbol: string; price: string | null };
 
-export default function Home() {
+export default function IndexPage() {
   const [input, setInput] = useState("");
   const [tickers, setTickers] = useState<Ticker[]>([]);
-  const streams = useRef<Record<string, EventSource>>({});
+  const streams = useRef<Record<string, AbortController>>({});
 
-  const addTicker = (ticker: string) => {
-    const symbol = ticker.toUpperCase().endsWith("USD")
-      ? ticker.toUpperCase()
-      : ticker.toUpperCase() + "USD";
+  // 🔑 enable real streaming
+  const transport = createConnectTransport({
+  baseUrl: "/api",
+  useBinaryFormat: false, // keep JSON for browser
+});
 
-    // Prevent duplicates
-    if (tickers.find((t) => t.symbol === symbol)) return;
+const client = createClient(PriceService, transport);
 
-    // Add placeholder first
-    setTickers((prev) =>
-      [...prev, { symbol, price: null }].sort((a, b) =>
-        a.symbol.localeCompare(b.symbol)
-      )
-    );
+  const addTicker = (raw: string) => {
+    let symbol = raw.toUpperCase();
+    if (!symbol.endsWith("USD")) symbol += "USD";
+    if (tickers.some((t) => t.symbol === symbol)) return;
 
-    // Start live stream
-    const evtSource = new EventSource(`/api/price?ticker=${symbol}`);
-    streams.current[symbol] = evtSource;
+    setTickers((prev) => [...prev, { symbol, price: null }]);
 
-    evtSource.onmessage = (event) => {
-      const data = JSON.parse(event.data);
-      const cleanedUpData = String(data.price)
-        .replace(/[\r\n]+/g, "") // Remove carriage returns and newlines
-        .replace(/[A-Z]+$/g, "") // Remove trailing uppercase chars
-        .trim();
+    const controller = new AbortController();
+    streams.current[symbol] = controller;
 
-      setTickers((prev) =>
-        prev
-          .map((t) =>
-            t.symbol === symbol ? { ...t, price: cleanedUpData } : t
-          )
-          .sort((a, b) => a.symbol.localeCompare(b.symbol))
-      );
-
-      console.log("Frontend received:", symbol, cleanedUpData);
-    };
-
-    evtSource.onerror = () => {
-      console.error("Stream error for", symbol);
-      evtSource.close();
-    };
+    (async () => {
+      console.log("▶️ Starting stream for", symbol);
+      try {
+        const stream = client.streamPrice({ ticker: symbol }, { signal: controller.signal });
+        let sawAny = false;
+        for await (const update of stream) {
+          sawAny = true;
+          setTickers((prev) =>
+            prev.map((t) => (t.symbol === symbol ? { ...t, price: update.price } : t))
+          );
+          console.log("💲 Live update:", symbol, update.price);
+        }
+        if (!sawAny) console.error("⚠️ No updates before disconnect:", symbol);
+      } catch (err) {
+        console.error("❌ Stream ended for", symbol, err);
+      } finally {
+        delete streams.current[symbol];
+      }
+    })();
   };
-  // Remove Ticker
+
   const removeTicker = (symbol: string) => {
-    // Refer back to Ref, close browsers
-    if (streams.current[symbol]) {
-      streams.current[symbol].close();
+    const c = streams.current[symbol];
+    if (c) {
+      c.abort(); // tells server to close only this tab
       delete streams.current[symbol];
     }
-
-    setTickers((prev) =>
-      prev
-        .filter((t) => t.symbol !== symbol)
-        .sort((a, b) => a.symbol.localeCompare(b.symbol))
-    );
+    setTickers((prev) => prev.filter((t) => t.symbol !== symbol));
   };
 
   return (

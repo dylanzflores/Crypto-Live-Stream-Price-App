@@ -1,14 +1,19 @@
 #!/bin/bash
 set -e
 
-# Generate protobuf/Connect code
-pnpm exec buf generate
+rm -rf "src/gen"
 
 # Install dependencies
 pnpm install --recursive
 
-# Ensure Playwright browsers are installed
+# Add local bin to PATH
+export PATH="./node_modules/.bin:$PATH"
+
+# Generate protobuf + Connect client
+buf generate
+
+# Install Playwright browsers
 pnpm exec playwright install
 
-# Start Next.js (frontend + backend API)
+# Start dev server
 pnpm dev

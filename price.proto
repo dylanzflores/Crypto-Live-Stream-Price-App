@@ -1,6 +1,5 @@
 syntax = "proto3";
 
-package price;
 
 service PriceService {
   // Server-streaming RPC: client sends a ticker, server streams prices

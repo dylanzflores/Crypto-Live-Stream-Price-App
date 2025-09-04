@@ -5,3 +5,7 @@ plugins:
     opt:
       - target=ts
       - import_extension=.ts
+  - name: connect-es
+    out: src/gen
+    opt:
+      - import_extension=.ts
